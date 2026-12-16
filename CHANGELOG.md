@@ -1,0 +1,56 @@
+# Changelog
+
+All notable changes to the Phoenix Linux Agent. Versions follow [Semantic Versioning](https://semver.org/);
+while the major version is 0, minor versions may change the node-agent protocol.
+Automated dependency updates are not listed.
+
+## [Unreleased]
+
+## [0.3.0] - 2026-10-27
+
+MQTT/TLS node-agent transport ([Phoenix Core #17](https://github.com/Phoenix-Mesh/phoenix/issues/17)).
+The HTTP push agent is unchanged, and the agent moved into its own repository with a
+Gradle build.
+
+### Validated
+
+- Over MQTT/TLS with the real Core and broker, alone and next to an Android node
+  ([Phoenix Core #24](https://github.com/Phoenix-Mesh/phoenix/issues/24)). A machine keeps
+  its device id, and so its node identity, when it moves from HTTP to MQTT.
+
+### Added
+
+- MQTT/TLS transport on Eclipse Paho 1.2.5 (#2), implementing the Phoenix MQTT node-agent
+  protocol, version 1: registration with a fresh request id and the optional enrollment
+  token, a heartbeat every 5 s with real telemetry, task acknowledgement, results that echo
+  the attempt id, and re-registration when Core restarts or asks.
+- Idempotent task handling: duplicate deliveries are acknowledged, an attempt id is never
+  run twice, and a cancelled attempt is skipped or stopped.
+- TLS with a PEM CA file and host name verification; broker password and enrollment token
+  read from files or environment variables; plain TCP accepted only for a broker on the
+  same machine.
+- Command line options `--broker`, `--ca`, `--password-file`, `--enrollment-token-file`,
+  `--device-id-file`, `--display-name`, `--capability`, `--topic-prefix`,
+  `--validation-hold`, `--print-device-id` and `--version`.
+- Telemetry read from `/proc` (CPU utilization and available RAM).
+- A systemd unit in `deploy/systemd`, a setup guide ([docs/mqtt-tls.md](docs/mqtt-tls.md))
+  and a [validation runbook](docs/mqtt-tls-validation.md).
+- Gradle build producing one self-contained jar that runs on Java 11 or newer, with unit
+  tests and Mosquitto integration tests, and continuous integration.
+
+## [0.2.1] - 2026-10-24
+
+### Added
+
+- Attempt-id fencing: the agent announces the `attempt-id` feature at registration.
+
+## [0.2.0] - 2026-10-24
+
+First release: the Linux node agent over HTTP push. It registers the machine with Phoenix
+Core, sends a heartbeat every 5 seconds and executes the tasks Core pushes to its
+`POST /execute` endpoint.
+
+[Unreleased]: https://github.com/Phoenix-Mesh/phoenix-linux-agent/compare/v0.3.0...HEAD
+[0.3.0]: https://github.com/Phoenix-Mesh/phoenix-linux-agent/compare/v0.2.1...v0.3.0
+[0.2.1]: https://github.com/Phoenix-Mesh/phoenix-linux-agent/compare/v0.2.0...v0.2.1
+[0.2.0]: https://github.com/Phoenix-Mesh/phoenix-linux-agent/releases/tag/v0.2.0

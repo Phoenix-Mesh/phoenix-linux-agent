@@ -56,6 +56,10 @@ jobs:
       - name: Build and test
         run: ./gradlew --no-daemon --console=plain clean build
 
+      - name: Test summary
+        if: ${{ !cancelled() }}
+        run: python3 .github/scripts/test-summary.py build/test-results/test >> "$GITHUB_STEP_SUMMARY"
+
       - uses: actions/setup-java@v6
         with:
           distribution: temurin
@@ -85,3 +89,28 @@ jobs:
           path: build/libs/*.jar
           if-no-files-found: error
           retention-days: 14
+
+  hygiene:
+    name: Repo hygiene
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+
+      - name: Check for tracked build output
+        run: |
+          tracked=$(git ls-files | grep -E '(^|/)(build|\.gradle|out)/|\.class$|\.jar$' \
+            | grep -v '^gradle/wrapper/gradle-wrapper\.jar$' || true)
+          if [ -n "$tracked" ]; then
+            echo "::error::Build output or binaries are tracked:"
+            echo "$tracked"
+            exit 1
+          fi
+
+      - name: Check whitespace
+        if: github.event_name == 'pull_request'
+        env:
+          BASE_REF: ${{ github.base_ref }}
+        run: git -c core.whitespace=cr-at-eol diff --check "origin/${BASE_REF}...HEAD"
