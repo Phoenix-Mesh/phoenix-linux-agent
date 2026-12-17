@@ -6,6 +6,11 @@ Automated dependency updates are not listed.
 
 ## [Unreleased]
 
+### Changed
+
+- The README is shorter and links to the documentation site. The MQTT/TLS setup guide moved to
+  https://phoenix-mesh.github.io/guides/linux-agent/; `docs/mqtt-tls.md` now points there.
+
 ## [0.3.0] - 2026-10-27
 
 MQTT/TLS node-agent transport ([Phoenix Core #17](https://github.com/Phoenix-Mesh/phoenix/issues/17)).
