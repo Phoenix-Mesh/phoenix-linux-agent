@@ -38,6 +38,10 @@ import java.util.function.Function;
  *     <li>Idempotent: a redelivered attempt is acknowledged again but never
  *         run twice (its known result is re-sent); cancelled attempts are
  *         skipped or stopped.</li>
+ *     <li>Drops, without acknowledging or running it, a task sent by an
+ *         earlier Core process ({@code coreInstanceId}): the broker keeps
+ *         tasks for an offline device across restarts, and no Core waits for
+ *         such a task any more.</li>
  *     <li>Registers again when Core restarts (new {@code coreInstanceId}) or
  *         asks it to.</li>
  * </ul>
@@ -638,11 +642,13 @@ public final class MqttNodeAgent {
     // tasks
     // ------------------------------------------------------------------
 
-    private enum Decision { RUN, DUPLICATE_RUNNING, DUPLICATE_DONE, CANCELLED, DEFERRED, DROPPED }
+    private enum Decision { RUN, DUPLICATE_RUNNING, DUPLICATE_DONE, CANCELLED, DEFERRED, DROPPED, STALE }
 
     private void onTask(Map<String, Object> task) {
         String taskId = Json.string(task, "taskId");
         String attemptId = Json.string(task, "attemptId");
+        // Absent in tasks from Core versions that did not send it.
+        String sender = Json.string(task, "coreInstanceId");
 
         if (taskId == null || taskId.isEmpty() || attemptId == null || attemptId.isEmpty()) {
             log("Ignored a task without taskId or attemptId.");
@@ -657,10 +663,16 @@ public final class MqttNodeAgent {
                 return;
             }
 
-            if (sessionToken == null) {
+            // Sent by a Core process other than the one we registered with.
+            // While a new registration waits for its answer, that may be the
+            // Core we are registering with now; otherwise it is an earlier
+            // one, and the broker kept the task for us while we were away.
+            boolean otherCore = sender != null && coreInstanceId != null && !sender.equals(coreInstanceId);
+            boolean registering = requestId != null && !answered;
+
+            if (sessionToken == null || (otherCore && registering)) {
                 // A task the broker kept for us while we were away can arrive
-                // before the registration answer; acknowledge it with the new
-                // token once we have one.
+                // before the registration answer; decide once we have it.
                 earlyTasks.addLast(task);
                 if (earlyTasks.size() > MAX_EARLY_TASKS) {
                     earlyTasks.removeFirst();
@@ -668,6 +680,10 @@ public final class MqttNodeAgent {
                 } else {
                     decision = Decision.DEFERRED;
                 }
+            } else if (otherCore) {
+                // No Core is waiting for it: not acknowledged, never run.
+                cancelled.put(attemptId, Boolean.TRUE);
+                decision = Decision.STALE;
             } else {
                 // 1. Acknowledge every delivery, duplicates included.
                 report("ack", taskId, attemptId);
@@ -708,6 +724,10 @@ public final class MqttNodeAgent {
                 break;
             case DEFERRED:
                 log("Task " + taskId + " (" + attempt + ") arrived before the registration answer; it waits for it.");
+                break;
+            case STALE:
+                log("Task " + taskId + " (" + attempt + ") was sent by an earlier Phoenix Core (instance "
+                        + shortId(sender) + "); dropped without running it.");
                 break;
             default:
                 log("Too many tasks before the registration answer; the oldest was dropped (Phoenix Core will place it again).");

@@ -758,6 +758,104 @@ class MqttNodeAgentTest {
         assertEquals(1, runs.size());
     }
 
+    // ------------------------------------------------------------------
+    // tasks the broker kept from an earlier Core process
+    // ------------------------------------------------------------------
+
+    /** A task stamped with the Core process that sent it. */
+    private static String taskFrom(String coreInstance, String attemptId) {
+        String body = task(attemptId);
+        return body.substring(0, body.length() - 1) + ",\"coreInstanceId\":\"" + coreInstance + "\"}";
+    }
+
+    @Test
+    void aTaskFromAnEarlierCoreProcessIsNeitherAcknowledgedNorRun() throws InterruptedException {
+        registered(); // with core-1
+
+        link.deliver("task", taskFrom("core-0", "attempt-old"));
+        pause(150);
+
+        assertTrue(link.sent("ack").isEmpty());
+        assertTrue(link.sent("result").isEmpty());
+        assertTrue(runs.isEmpty());
+        assertTrue(logged("Task task-001 (attempt id attempt-) was sent by an earlier Phoenix Core (instance core-0)"));
+
+        // A redelivery is dropped again, never run.
+        link.deliver("task", taskFrom("core-0", "attempt-old"));
+        pause(100);
+        assertTrue(runs.isEmpty());
+    }
+
+    @Test
+    void aTaskFromTheCurrentCoreProcessRuns() {
+        registered(); // with core-1
+
+        link.deliver("task", taskFrom("core-1", "attempt-1"));
+
+        assertTrue(eventually(() -> !link.sent("result").isEmpty()));
+        assertEquals(1, link.sent("ack").size());
+        assertEquals(1, runs.size());
+    }
+
+    @Test
+    void queuedTasksFromAnEarlierCoreAreDroppedOnceTheRegistrationAnswerNamesTheCore()
+            throws InterruptedException {
+        start();
+        link.connect(false);
+
+        // The broker hands over what it kept while the agent was away.
+        link.deliver("task", taskFrom("core-0", "attempt-old"));
+        link.deliver("task", taskFrom("core-1", "attempt-new"));
+        pause(100);
+        assertTrue(link.sent("ack").isEmpty());
+
+        link.answer(); // core-1
+
+        assertTrue(eventually(() -> !link.sent("result").isEmpty()));
+        pause(100);
+        assertEquals(1, link.sent("ack").size());
+        assertEquals("attempt-new", link.bodies("ack").get(0).get("attemptId"));
+        assertEquals(1, runs.size());
+        assertTrue(logged("Task task-001 (attempt id attempt-) was sent by an earlier Phoenix Core (instance core-0)"));
+    }
+
+    @Test
+    void aTaskFromTheCoreItIsRegisteringWithWaitsForTheAnswerInsteadOfBeingDropped() {
+        registered(); // with core-1
+
+        link.coreStatus("{\"state\":\"online\",\"coreInstanceId\":\"core-2\"}"); // Core restarted
+        link.deliver("task", taskFrom("core-2", "attempt-2"));
+        assertTrue(link.sent("ack").isEmpty());
+
+        link.answer("tok-2", "core-2", link.lastRequestId());
+
+        assertTrue(eventually(() -> !link.sent("result").isEmpty()));
+        assertEquals("tok-2", link.bodies("ack").get(0).get("sessionToken"));
+        assertEquals(1, runs.size());
+    }
+
+    @Test
+    void aStaleAttemptCancelFromCoreStopsARunningTask() throws InterruptedException {
+        CountDownLatch running = new CountDownLatch(1);
+        workload = (samples, stop) -> {
+            running.countDown();
+            while (!stop.getAsBoolean()) {
+                Thread.sleep(10);
+            }
+            throw new CancellationException("stopped");
+        };
+        registered();
+
+        // A task from before the coreInstanceId field existed: it is run, and
+        // Core answers its ack by telling the agent to drop it.
+        link.deliver("task", task("attempt-old"));
+        assertTrue(running.await(5, TimeUnit.SECONDS));
+        link.deliver("cancel", "{\"taskId\":\"task-001\",\"attemptId\":\"attempt-old\",\"reason\":\"stale_attempt\"}");
+
+        assertTrue(eventually(() -> logged("Task task-001 stopped: cancelled by Phoenix Core; no result sent.")));
+        assertTrue(link.sent("result").isEmpty());
+    }
+
     @Test
     void malformedOrIncompleteMessagesAreIgnored() {
         registered();
