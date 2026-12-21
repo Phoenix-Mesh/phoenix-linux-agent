@@ -15,6 +15,20 @@ Automated dependency updates are not listed.
   result; Core's event log as evidence; how to collect and redact a run's evidence. The
   `mosquitto_sub` and `mosquitto_pub` commands now pass Core's password with `-P`: the clients
   have no `--pw-file` option.
+- `docs/mqtt-tls-validation.md`: stop the agent with `kill -TERM` so the log keeps its last
+  lines; scenario 11 gives the 60 s window for restarting the agent; compress
+  `core-session.log` before copying it; three more observed behaviours.
+
+### Validated
+
+- All 14 scenarios of `docs/mqtt-tls-validation.md` on a real Arch Linux machine against
+  Phoenix Core 0.3.0 and Mosquitto 2.1.2 over TLS, with an Android 5.1 tablet as the second
+  node: the four authentication rejections, identity on reconnect after a graceful stop and
+  after `kill -9`, a duplicate task run once, a replayed result ignored, and recovery of an
+  interrupted task on the same node and on the tablet. The evidence table is in the runbook;
+  raw data in phoenix-research (runs `2026-12-20-validation-01`,
+  `2026-12-21-crash-reconciliation-01`, `2026-12-22-linux-matrix-01`,
+  `2026-12-22-interruption-recovery-02`).
 
 ## [0.3.0] - 2026-10-27
 

@@ -113,21 +113,21 @@ time (`date -u +%T`); after each, the agent must have **exited** on its own
 with exit code **1**. `${PIPESTATUS[0]}` is the agent's exit code, not
 `tee`'s.
 
-| Case | Prepare | Run |
-| --- | --- | --- |
-| a. wrong broker password | `printf 'not-the-password\n' > /tmp/wrong-pw; chmod 600 /tmp/wrong-pw` | `PW=/tmp/wrong-pw agent 2>&1 \| tee "$EV/02a-wrong-password.log"; echo "exit ${PIPESTATUS[0]}"` |
-| b. CA that did not sign the broker certificate | `openssl req -x509 -newkey rsa:2048 -nodes -days 1 -subj /CN=not-phoenix-ca -keyout /tmp/other-ca.key -out /tmp/other-ca.pem` | `CA=/tmp/other-ca.pem agent 2>&1 \| tee "$EV/02b-other-ca.log"; echo "exit ${PIPESTATUS[0]}"` |
-| c. broker address not in the certificate | List the names in the broker certificate: `openssl s_client -connect $BROKER:8883 -CAfile ~/.phoenix/ca.pem </dev/null 2>/dev/null \| openssl x509 -noout -ext subjectAltName`. Pick an address that reaches the broker but is **not** listed: `127.0.0.1` on the control node, or the machine's host name. | `BROKER=127.0.0.1 agent 2>&1 \| tee "$EV/02c-wrong-host.log"; echo "exit ${PIPESTATUS[0]}"` |
-| d. wrong enrollment token | `openssl rand -hex 24 > /tmp/wrong-token; chmod 600 /tmp/wrong-token` | `TOKEN=/tmp/wrong-token agent 2>&1 \| tee "$EV/02d-wrong-token.log"; echo "exit ${PIPESTATUS[0]}"` |
+| Case                                           | Prepare                                                                                                                                                                                                                                                                                                     | Run                                                                                                |
+| ---------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------- |
+| a. wrong broker password                       | `printf 'not-the-password\n' > /tmp/wrong-pw; chmod 600 /tmp/wrong-pw`                                                                                                                                                                                                                                      | `PW=/tmp/wrong-pw agent 2>&1 \| tee "$EV/02a-wrong-password.log"; echo "exit ${PIPESTATUS[0]}"`    |
+| b. CA that did not sign the broker certificate | `openssl req -x509 -newkey rsa:2048 -nodes -days 1 -subj /CN=not-phoenix-ca -keyout /tmp/other-ca.key -out /tmp/other-ca.pem`                                                                                                                                                                               | `CA=/tmp/other-ca.pem agent 2>&1 \| tee "$EV/02b-other-ca.log"; echo "exit ${PIPESTATUS[0]}"`      |
+| c. broker address not in the certificate       | List the names in the broker certificate: `openssl s_client -connect $BROKER:8883 -CAfile ~/.phoenix/ca.pem </dev/null 2>/dev/null \| openssl x509 -noout -ext subjectAltName`. Pick an address that reaches the broker but is **not** listed: `127.0.0.1` on the control node, or the machine's host name. | `BROKER=127.0.0.1 agent 2>&1 \| tee "$EV/02c-wrong-host.log"; echo "exit ${PIPESTATUS[0]}"`        |
+| d. wrong enrollment token                      | `openssl rand -hex 24 > /tmp/wrong-token; chmod 600 /tmp/wrong-token`                                                                                                                                                                                                                                       | `TOKEN=/tmp/wrong-token agent 2>&1 \| tee "$EV/02d-wrong-token.log"; echo "exit ${PIPESTATUS[0]}"` |
 
 Expected, per case:
 
-| Case | Agent (last lines) | Broker log (`broker.log`) | Core |
-| --- | --- | --- | --- |
-| a | `Could not connect to the broker: the broker refused this device's user name or password`, `Giving up: …`, exit 1 | `Client linux-… disconnected, not authorised.` | nothing |
-| b | `Could not connect to the broker: TLS failed: the broker certificate is not trusted (check the CA file)`, exit 1 | an OpenSSL error from the handshake (`certificate unknown` or similar); no `New client connected … linux-…` | nothing |
-| c | `Could not connect to the broker: the broker certificate does not match the host name in ssl://127.0.0.1:8883`, exit 1 | a handshake error, no `New client connected … linux-…` | nothing |
-| d | `Phoenix Core refused the registration: enrollment_rejected`, exit 1 | `New client connected … as linux-… (… u'linux-…')`: the broker accepted the device, Core refused it | `[MQTT] Rejected registration from linux-… refused: enrollment_rejected` |
+| Case | Agent (last lines)                                                                                                     | Broker log (`broker.log`)                                                                                   | Core                                                                     |
+| ---- | ---------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------ |
+| a    | `Could not connect to the broker: the broker refused this device's user name or password`, `Giving up: …`, exit 1      | `Client linux-… disconnected, not authorised.`                                                              | nothing                                                                  |
+| b    | `Could not connect to the broker: TLS failed: the broker certificate is not trusted (check the CA file)`, exit 1       | an OpenSSL error from the handshake (`certificate unknown` or similar); no `New client connected … linux-…` | nothing                                                                  |
+| c    | `Could not connect to the broker: the broker certificate does not match the host name in ssl://127.0.0.1:8883`, exit 1 | a handshake error, no `New client connected … linux-…`                                                      | nothing                                                                  |
+| d    | `Phoenix Core refused the registration: enrollment_rejected`, exit 1                                                   | `New client connected … as linux-… (… u'linux-…')`: the broker accepted the device, Core refused it         | `[MQTT] Rejected registration from linux-… refused: enrollment_rejected` |
 
 After all four, show that Core created **no** node:
 
@@ -231,7 +231,9 @@ The files in `/tmp` hold a session token. Don't commit them.
 
 Do **a**, then **b**.
 
-- **a. Graceful stop.** `Ctrl+C` (or `kill -TERM`). Agent: `Stopping...`, `Agent stopped.`
+- **a. Graceful stop.** `kill -TERM <pid>` from another terminal. Agent: `Stopping...`,
+  `Agent stopped.` (`Ctrl+C` also stops the agent gracefully, but in the
+  `agent | tee` pipeline it stops `tee` too, so those two lines never reach the log.)
 - **b. The process dies.** `kill -9 <pid>`. The broker publishes the agent's
   last will.
 
@@ -261,11 +263,11 @@ Then three variants, each after its scenario 9 counterpart. For **a** and
 **b**, wait until Core shows the node `OFFLINE` (just over 60 s) before
 starting the agent again, so the record has really been through `OFFLINE`.
 
-| Variant | Do | Agent | Core console |
-| --- | --- | --- | --- |
-| a. after a graceful stop (9a) | `agent 2>&1 \| tee "$EV/10a-agent.log"` | `Registered with Phoenix Core: node <same nodeId>` | `[MQTT] Device linux-… registered again as node <same nodeId>; new session`, then `[Registry] Node <nodeId> -> ONLINE` |
-| b. after `kill -9` (9b) | same, to `10b-agent.log` | same | same |
-| c. after a frozen process (9c) | `kill -CONT <pid>` | `Broker connection lost: …; reconnecting...`, `Reconnected to the broker.`; **no** new registration | `[Registry] Node <nodeId> -> ONLINE`, no `registered again` |
+| Variant                        | Do                                      | Agent                                                                                               | Core console                                                                                                           |
+| ------------------------------ | --------------------------------------- | --------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------- |
+| a. after a graceful stop (9a)  | `agent 2>&1 \| tee "$EV/10a-agent.log"` | `Registered with Phoenix Core: node <same nodeId>`                                                  | `[MQTT] Device linux-… registered again as node <same nodeId>; new session`, then `[Registry] Node <nodeId> -> ONLINE` |
+| b. after `kill -9` (9b)        | same, to `10b-agent.log`                | same                                                                                                | same                                                                                                                   |
+| c. after a frozen process (9c) | `kill -CONT <pid>`                      | `Broker connection lost: …; reconnecting...`, `Reconnected to the broker.`; **no** new registration | `[Registry] Node <nodeId> -> ONLINE`, no `registered again`                                                            |
 
 Evidence for all three:
 
@@ -296,7 +298,9 @@ task's `attempt.dispatched` names the same `node`.
     - `[Recovery] Task task-00N failed on <name> reason=EXECUTION_TIMEOUT`
     - `[Recovery] Node <name> failed task task-00N -> DEGRADED`
     - with no other eligible node: `[Recovery] task-00N WAITING: no eligible alternative after 1 attempt(s)`
-5. Start the agent again **without** the hold. Core re-places the pending
+5. Within **60 s** of `WAITING`, start the agent again **without** the hold.
+   (After 60 s Core gives up: `[Recovery] task-00N gave up: no eligible node within 60s`,
+   and `task.finished` has `"reason":"NO_ELIGIBLE_NODE"`.) Core re-places the pending
    task as **attempt 2**:
     - `[Lifecycle] task-00N ACCEPTED (attempt 2, id feacc815, fencing ENFORCED)` … `STARTED -> COMPLETED`
     - `[Recovery] task-00N recovered -> SUCCESS on <name>`
@@ -326,6 +330,19 @@ MQTT/TLS to the same Core, then press **D** several times, one at a time.
   then `Phoenix Core restarted (instance a872313a); registering again.`
   and a new registration, without restarting the agent. Core keeps its node
   registry in memory, so the restarted Core assigns a new node id.
+- **Messages from an earlier Core:** the agent's broker session is persistent, so
+  a task or cancellation that an earlier Core sent while the machine was away is
+  delivered when it reconnects, even to a different Core run. The agent holds
+  tasks until registration answers and drops them when registration is refused;
+  `Phoenix Core cancelled task … (…, node_offline)` right after connecting is
+  harmless. Such a task is not in the current Core's event log.
+- **A duplicate acknowledgement is answered with a cancellation:** after a
+  duplicate task, Core drops the ack and result (`not pending`) and the agent logs
+  `Phoenix Core cancelled task task-00N (attempt id …, stale_attempt)`.
+- **A timed-out retry goes to the same node:** with a single node, the next
+  heartbeat (within a second) clears the `DEGRADED` that the timeout set, so
+  Core places attempts 2 and 3 on the same node and the task ends `FAILED` with
+  `EXECUTION_TIMEOUT` after three attempts.
 
 ## Collecting the evidence
 
@@ -342,6 +359,14 @@ grep -lE 'sessionToken":"[^<]|enrollmentToken":"[^<]' "$EV"/* || echo clean
 The event log carries no secrets. Screenshots: crop out anything a terminal
 shows of the password or token files.
 
+`core-session.log` records every redraw of Core's console and grows to
+hundreds of megabytes in an hour; it compresses to well under 1 %. Copy the
+compressed file:
+
+```bash
+xz -9 -T0 -k "$EV/core-session.log"                  # core-session.log.xz
+```
+
 Versions for the table header:
 
 ```bash
@@ -352,32 +377,44 @@ java -version 2>&1 | head -1                          # Java on the Linux machin
 uname -sr                                             # kernel
 ```
 
-## Evidence for the PR
+## Validation Evidences:
 
-| | |
-| --- | --- |
-| Run | `<run id>` in phoenix-research, raw data in `data/raw/<run id>/` |
-| Linux machine | <model>, <distribution>, <kernel>, <Java> |
-| Agent | phoenix-linux-agent <version> (`<commit>`) |
-| Core | phoenix `<tag or commit>`, enrollment token on, event log on |
-| Broker | Mosquitto <version>, TLS 1.2 on :8883, shipped ACL |
+Validated on 20–22 December 2026 across four Core runs, each with its own
+event log. Raw data is in phoenix-research, `data/raw/<run id>/`.
 
-| #   | Scenario              | Expected                                                               | Result       | Evidence                                                           |
-| --- | --------------------- | ---------------------------------------------------------------------- | ------------ | ------------------------------------------------------------------ |
-| 1   | MQTT/TLS connection   | Linux agent connects                                                   | PASS         | Agent connected to broker over TLS                                 |
-| 2   | Authentication        | Unauthorized connection rejected (password, CA, host name, enrollment) | PARTIAL      | Valid authentication works; rejection cases need separate evidence |
-| 3   | Registration          | One stable Phoenix node                                                | PASS         | Linux node registered with Core                                    |
-| 4   | Telemetry             | Real resource state reaches Phoenix                                    | PASS         | Core dashboard displays Linux resource telemetry                   |
-| 5   | Heartbeat             | Node stays healthy                                                     | PASS         | Nodes remained visible during the observed run                     |
-| 6   | Task delivery         | Task reaches the Linux node                                            | PASS         | Core dispatched tasks to Linux and Android nodes                   |
-| 7   | Execution             | Monte-Carlo-Pi completes                                               | PASS         | Tasks completed successfully on both platforms                     |
-| 8   | Result                | Correlated by taskId                                                   | PASS         | Core received successful results from Linux                        |
-| 9   | Disconnect            | DEGRADED, then OFFLINE, by Core's health policy                        | PASS         | Android node transitioned to OFFLINE; others remained active       |
-| 10  | Reconnect             | Same node identity, one NodeRecord                                     | PARTIAL      | Reconnection needs explicit confirmation of the same node identity |
-| 11  | Task interruption     | EXECUTION_TIMEOUT, recovery, completed as attempt x                    | PASS         | Linux task `task-xxx`, attempt x, completed with fencing enforced  |
-| 12  | Duplicate task        | One execution                                                          | NOT VERIFIED | No duplicate-execution evidence in these screenshots               |
-| 13  | Duplicate result      | One completion                                                         | NOT VERIFIED | No duplicate-result evidence in these screenshots                  |
-| 14  | Multi-node scheduling | Linux and Android nodes scheduled together                             | PASS         | Successful tasks are visible on both Android and Linux nodes       |
+|               |                                                                                                                                                                                                                                                 |
+| ------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Runs          | `2026-12-20-validation-01` (scenarios 1–3, 5–8, 9a, 10a, 11 steps 1–4), `2026-12-21-crash-reconciliation-01` (9b, 10b, 11 on another node, 14), `2026-12-22-linux-matrix-01` (4, 12, 13), `2026-12-22-interruption-recovery-02` (11 step 5, 14) |
+| Linux machine | `arch`: Arch Linux, Linux 7.3.9-arch1-1, OpenJDK 21.0.13.1, 16 cores, 15685 MB RAM; also the control node                                                                                                                                       |
+| Agent         | phoenix-linux-agent 0.3.0 (`<agent commit>`)                                                                                                                                                                                                    |
+| Core          | phoenix 0.3.0 (`<core commit>`), enrollment token on, event log on; `phoenix.taskTimeoutSeconds` 12 (default), 180 in the crash run, 60 in `interruption-recovery-02`                                                                           |
+| Broker        | Mosquitto 2.1.2, TLS on :8883 (minimum TLS 1.2, negotiated TLS 1.3), shipped ACL, persistence on                                                                                                                                                |
+| Second node   | Samsung SM-T285M, Android 5.1, phoenix-android-agent 0.3.0                                                                                                                                                                                      |
+
+Node ids: `a393dc99` (run 20-01), `59643987` (crash run), the tablet `ae1aa079`
+(crash run). The device id was `linux-9ed7a149-f8f6-42f8-8fd6-e3c2607c2478` in
+every run. Times are IST.
+
+| #   | Scenario              | Expected                                                               | Result | Evidence                                                                                                                                                                                                                                                                                                                                                                                                                                                                                      |
+| --- | --------------------- | ---------------------------------------------------------------------- | ------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 1   | MQTT/TLS connection   | Linux agent connects                                                   | PASS   | `01-valid-agent.log` 21 Dec 01:44:44: `Connecting to ssl://192.168.1.44:8883 … (TLS)`, `Connected to the broker.`                                                                                                                                                                                                                                                                                                                                                                             |
+| 2   | Authentication        | Unauthorized connection rejected (password, CA, host name, enrollment) | PASS   | `02a`–`02d-*.log`, each exit 1, against a fresh Core. Broker: (a) `disconnected, not authorised`, (b, c) `tls alert certificate unknown`, (d) `New client connected`, then Core `Rejected registration … enrollment_rejected`. `node.registered` empty after all four                                                                                                                                                                                                                         |
+| 3   | Registration          | One stable Phoenix node                                                | PASS   | One `node.registered` (node `a393dc99`, `reconnect:false`); **NODES** one entry                                                                                                                                                                                                                                                                                                                                                                                                               |
+| 4   | Telemetry             | Real resource state reaches Phoenix                                    | PASS   | 22 Dec 02:15: agent `freeRam` 10277–10293 MB, `free -m` available 10295 MB; agent CPU 1.4–5.6 %, `top` 1.5–1.7 % busy (different sampling windows)                                                                                                                                                                                                                                                                                                                                            |
+| 5   | Heartbeat             | Node stays healthy                                                     | PASS   | No `node.state` event from registration (01:44:44) to the first deliberate stop (02:05:44), 21 minutes; heartbeats every 5 s                                                                                                                                                                                                                                                                                                                                                                  |
+| 6   | Task delivery         | Task reaches the Linux node                                            | PASS   | task-001 to 004: `attempt.dispatched` and `attempt.acked` for node `a393dc99`                                                                                                                                                                                                                                                                                                                                                                                                                 |
+| 7   | Execution             | Monte-Carlo-Pi completes                                               | PASS   | π ≈ 3.142222, 3.140436, 3.144034, 3.141656 (2 000 000 samples, 10–19 ms)                                                                                                                                                                                                                                                                                                                                                                                                                      |
+| 8   | Result                | Correlated by taskId                                                   | PASS   | Each task: one each of `attempt.dispatched`, `acked`, `started`, `finished` (`COMPLETED`) and `task.finished` (`SUCCESS`), with the same attemptId (`fea0db83`, `11b65877`, `33739d0e`, `b14e754e`)                                                                                                                                                                                                                                                                                           |
+| 9   | Disconnect            | DEGRADED, then OFFLINE, by Core's health policy                        | PASS   | (a) graceful stop 02:05:44: `DEGRADED` `silentMs` 20693, `OFFLINE` 60693 (seq 31, 32). (b) `kill -9`, crash run: 23448 and 63448 (seq 15, 16). (c) optional, not run                                                                                                                                                                                                                                                                                                                          |
+| 10  | Reconnect             | Same node identity, one NodeRecord                                     | PASS   | (a) 02:07:55 same node `a393dc99`, `heartbeat-resumed` (seq 33), still one `node.registered`. (b) after `kill -9`, crash run 02:43:37: same node `59643987` (seq 20). (c) optional, not run                                                                                                                                                                                                                                                                                                   |
+| 11  | Task interruption     | EXECUTION_TIMEOUT, recovery, completed as attempt x                    | PASS   | Steps 1–4, task-006 (run 20-01): `kill -9` during the hold, `EXECUTION_TIMEOUT` 12.0 s after `attempt.started`, node `DEGRADED` (`task-failure`), `WAITING`. Step 5, task-002 (`interruption-recovery-02`): agent stopped during the hold, `EXECUTION_TIMEOUT`, `WAITING`, agent back at 02:32:00, attempt 2 (`29bbaef3`) `recovered -> SUCCESS on arch` 02:32:31. On another node, task-004 (crash run): attempt 1 `ABANDONED`/`NODE_OFFLINE`, attempt 2 on the tablet `SUCCESS` (seq 38–44) |
+| 12  | Duplicate task        | One execution                                                          | PASS   | `2026-12-22-linux-matrix-01`, task-001 (`fd856646`) redelivered 02:09:29: `Duplicate delivery … result sent again, not executed twice.`, one `Received task task-001` line; Core dropped the ack and result (`not pending`)                                                                                                                                                                                                                                                                   |
+| 13  | Duplicate result      | One completion                                                         | PASS   | (a) as 12. (b) task-002 (`53f67054`) result replayed: Core `Dropping result for task-002: attempt … is not pending`, agent logged nothing. Both tasks: one of each `attempt.*` and `task.finished` in the event log                                                                                                                                                                                                                                                                           |
+| 14  | Multi-node scheduling | Linux and Android nodes scheduled together                             | PASS   | `interruption-recovery-02`, task-003: `candidates=2`, placed on `arch` (cost 1.111, tablet 3.240), `SUCCESS`, tablet still `ONLINE`. Crash run: task-003 placed on the tablet (cost 1.96 vs 8.71), `SUCCESS`; stopping the Linux node took only it to `OFFLINE` and its task to the tablet                                                                                                                                                                                                    |
+
+`2026-12-22-interruption-recovery-01` is a discarded attempt at step 5 (the
+30 s hold against the 12 s timeout: Core gave up before the agent was killed);
+it is kept in the record but not cited above.
 
 Known limitations:
 
