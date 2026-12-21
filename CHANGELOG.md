@@ -10,6 +10,11 @@ Automated dependency updates are not listed.
 
 - The README is shorter and links to the documentation site. The MQTT/TLS setup guide moved to
   https://phoenix-mesh.github.io/guides/linux-agent/; `docs/mqtt-tls.md` now points there.
+- `docs/mqtt-tls-validation.md`: step-by-step procedures, with the evidence each one leaves, for
+  the four authentication rejections, identity on reconnect, a duplicate task and a replayed
+  result; Core's event log as evidence; how to collect and redact a run's evidence. The
+  `mosquitto_sub` and `mosquitto_pub` commands now pass Core's password with `-P`: the clients
+  have no `--pw-file` option.
 
 ## [0.3.0] - 2026-10-27
 
