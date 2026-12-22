@@ -13,7 +13,7 @@ Automated dependency updates are not listed.
   `coreInstanceId`; the agent drops a task from another Core process without acknowledging or
   running it, and holds one that arrives during a re-registration until the answer says which
   Core it registered with. Tasks without the field (older Core) run as before
-  ([Phoenix Core #<ISSUE_NUMBER>](https://github.com/Phoenix-Mesh/phoenix/issues/<ISSUE_NUMBER>)).
+  ([Phoenix Core #76](https://github.com/Phoenix-Mesh/phoenix/issues/76)).
 
 ### Changed
 
